@@ -1,0 +1,16 @@
+Authentication-Results: spf=pass (sender IP is 167.89.1.1) smtp.mailfrom=bounces.sendgrid.net; dkim=pass (signature was verified) header.d=hubspot.com;dmarc=pass action=none header.from=hubspot.com;compauth=pass reason=100
+X-MS-Exchange-Organization-SCL: 1
+Return-Path: <bounces+123@bounces.sendgrid.net>
+From: HubSpot <news@hubspot.com>
+Reply-To: HubSpot <reply@hubspot.com>
+To: anna.andersson@vermiculus.se
+Subject: Your December product updates
+Date: Mon, 7 Dec 2026 07:00:00 +0000
+Message-ID: <n1@hubspot.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body><h1>What's new in December</h1><p>Log in to your account to try the new reports.</p>
+<p><a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fapp.hubspot.com%2Freports&amp;data=05">Open HubSpot</a> |
+<a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.hubspot.com%2Fblog&amp;data=05">www.hubspot.com/blog</a> |
+<a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fu123.ct.sendgrid.net%2Fls%2Funsub&amp;data=05">Unsubscribe</a></p></body></html>

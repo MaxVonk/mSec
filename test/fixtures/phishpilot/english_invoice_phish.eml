@@ -1,0 +1,13 @@
+Authentication-Results: spf=softfail (sender IP is 198.51.100.7) smtp.mailfrom=docs-share.net; dkim=none (message not signed) header.d=none;dmarc=fail action=quarantine header.from=docusign.net;compauth=fail reason=000
+X-MS-Exchange-Organization-SCL: 1
+From: "DocuSign" <dse@docusign.net>
+Reply-To: billing@docs-share.net
+To: finance@vermiculus.se
+Subject: Please review and sign: Invoice 2026-4471
+Date: Mon, 7 Dec 2026 08:30:00 +0000
+Message-ID: <x1@docs-share.net>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>You have received a document to review and sign.</p>
+<p><a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fdocs-share.net%2Fview%3Fid%3D4471&amp;data=05">REVIEW DOCUMENT</a></p></body></html>

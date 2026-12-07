@@ -1,3 +1,4 @@
+import { isAnyBrandDomain } from './domainUtils.js';
 import { HomoglyphResult } from '../../types/phishpilot.js';
 
 export class HomoglyphDetector {
@@ -46,13 +47,17 @@ export class HomoglyphDetector {
     }
 
     // 2. Check Levenshtein distance and brand token presence against internal and popular brands
-    const domainBody = cleanDomain.split('.')[0];
+    // Every label except the TLD, and each hyphen-separated part: login.micr0soft-update.com has
+    // "micr0soft" in the middle, not in the first label.
+    const labels = cleanDomain.split('.').slice(0, -1);
     const targets = internalDomain ? [...this.MONITORED_BRANDS, internalDomain.split('.')[0]] : this.MONITORED_BRANDS;
-    const segments = domainBody.includes('-') ? [domainBody, ...domainBody.split('-')] : [domainBody];
+    const segments = [...new Set(labels.flatMap(l => (l.includes('-') ? [l, ...l.split('-')] : [l])))];
+    // The brand's own domains (microsoft.com, outlook.office.com) are not lookalikes.
+    if (isAnyBrandDomain(cleanDomain)) return { isSuspicious: false };
 
     for (const brand of targets) {
       for (const seg of segments) {
-        if (seg === brand && segments.length > 1) {
+        if (seg === brand && seg !== labels[labels.length - 1]) {
           return {
             isSuspicious: true,
             impersonatedBrand: brand,
@@ -66,7 +71,10 @@ export class HomoglyphDetector {
 
         const dist = this.levenshtein(seg, brand);
         // If edit distance is 1 or 2 on words longer than 5 chars, it's a high-probability typosquat
-        if (dist > 0 && dist <= 2 && brand.length >= 5) {
+        // One edit for brand names up to 7 letters, two for longer ones. Two edits on short names hit
+        // ordinary words (share/chase, ample/apple), which made legitimate domains look like typosquats.
+        const maxDist = brand.length >= 8 ? 2 : 1;
+        if (dist > 0 && dist <= maxDist && brand.length >= 5 && Math.abs(seg.length - brand.length) <= 1) {
           return {
             isSuspicious: true,
             impersonatedBrand: brand,

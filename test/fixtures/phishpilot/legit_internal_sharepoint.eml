@@ -1,0 +1,12 @@
+Authentication-Results: spf=pass (sender IP is 40.107.1.1) smtp.mailfrom=vermiculus.se; dkim=pass (signature was verified) header.d=vermiculus.se;dmarc=pass action=none header.from=vermiculus.se;compauth=pass reason=100
+X-MS-Exchange-Organization-SCL: -1
+From: Erik Svensson <erik.svensson@vermiculus.se>
+To: anna.andersson@vermiculus.se
+Subject: Avtalet till kunden
+Date: Mon, 7 Dec 2026 09:00:00 +0000
+Message-ID: <i1@vermiculus.se>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>Hej Anna,</p><p>Kan du logga in på SharePoint och läsa igenom avtalet innan mötet? Det är brådskande, kunden vill ha svar idag.</p>
+<p><a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fvermiculus.sharepoint.com%2Fsites%2FSales%2FAvtal.docx&amp;data=05">Avtal.docx</a></p><p>/Erik</p></body></html>

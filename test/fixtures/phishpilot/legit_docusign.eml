@@ -1,0 +1,14 @@
+Authentication-Results: spf=pass (sender IP is 64.207.219.1) smtp.mailfrom=docusign.net; dkim=pass (signature was verified) header.d=docusign.net;dmarc=pass action=none header.from=docusign.net;compauth=pass reason=100
+X-MS-Exchange-Organization-SCL: 1
+From: "Acme AB via DocuSign" <dse_NA4@docusign.net>
+Reply-To: "Karin Berg" <karin.berg@acme.se>
+To: anna.andersson@vermiculus.se
+Subject: Please DocuSign: Avtal Vermiculus 2027.pdf
+Date: Mon, 7 Dec 2026 10:00:00 +0000
+Message-ID: <d1@docusign.net>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>Karin Berg sent you a document to review and sign.</p>
+<p><a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fna4.docusign.net%2FSigning%2FEmailStart.aspx%3Fa%3Dabc&amp;data=05">REVIEW DOCUMENT</a></p>
+<p>Do Not Share This Email. This email contains a secure link to DocuSign.</p></body></html>

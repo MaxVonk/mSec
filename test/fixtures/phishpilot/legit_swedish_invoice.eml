@@ -1,0 +1,22 @@
+Authentication-Results: spf=pass (sender IP is 194.1.1.1) smtp.mailfrom=telia.se; dkim=pass (signature was verified) header.d=telia.se;dmarc=pass action=none header.from=telia.se;compauth=pass reason=100
+X-MS-Exchange-Organization-SCL: 1
+From: Telia <faktura@telia.se>
+To: ekonomi@vermiculus.se
+Subject: Din faktura från Telia
+Date: Mon, 7 Dec 2026 06:00:00 +0000
+Message-ID: <t1@telia.se>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b2"
+
+--b2
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>Hej! Nu finns din faktura för december. Den förfaller till betalning 31 december. Logga in på Mitt Telia för att se den.</p>
+<p><a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.telia.se%2Fmitt-telia&amp;data=05">Mitt Telia</a></p></body></html>
+--b2
+Content-Type: application/pdf; name="Faktura-202612.pdf"
+Content-Disposition: attachment; filename="Faktura-202612.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PC9UeXBlL0NhdGFsb2c+PgplbmRvYmoKdHJhaWxlcgo8PC9Sb290IDEgMCBSPj4KJSVFT0YK
+--b2--

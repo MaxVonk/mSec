@@ -1,0 +1,12 @@
+Authentication-Results: spf=pass (sender IP is 198.51.100.50) smtp.mailfrom=webshop-mailer.example; dkim=pass (signature was verified) header.d=webshop-mailer.example;dmarc=pass action=none header.from=webshop-mailer.example;compauth=pass reason=100
+X-MS-Exchange-Organization-SCL: 1
+From: "Embassy Hotel" <info@webshop-mailer.example>
+To: david@vermiculus.se
+Subject: Please restore your upcoming stay
+Date: Mon, 7 Dec 2026 13:00:00 +0000
+Message-ID: <h1@webshop-mailer.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>Hello David, your stay requires a new confirmation. Because we did not receive a response to our earlier messages, this reservation will be cancelled.</p>
+<p><a href="https://eur02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fg3v7x4r8n2km.cfd%2FudaqVjrU&amp;data=05">Reactivate reservation</a></p></body></html>

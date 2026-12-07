@@ -24,6 +24,8 @@ export class ReportGeneratorService {
     ]);
 
     const riskBreakdown = RiskScorerService.analyze(parsed, headerAnalysis, urlAnalysis, attachmentAnalysis, microsoftEnrichment, qrCodeAnalysis);
+    // Normalized riskScore 0-100
+    const riskScore = Math.min(100, riskBreakdown.totalScore);
     
     const aiClassification = await AiAnalyzerService.analyze(parsed, headerAnalysis, urlAnalysis, attachmentAnalysis);
 
@@ -57,8 +59,8 @@ export class ReportGeneratorService {
       );
     } else {
       recommendedActions.push(
-        'Email appears legitimate based on current authentication and reputation signals',
-        'Standard caution still applies'
+        'No phishing indicators found by the automated checks; this is not a guarantee that the email is safe',
+        'If the email asks for credentials, payment or urgent action, verify with the sender via a known channel'
       );
     }
 
@@ -78,9 +80,16 @@ export class ReportGeneratorService {
       attachmentCount: attachmentAnalysis.length
     };
 
-    // Normalized riskScore 0-100
-    const riskScore = Math.min(100, riskBreakdown.totalScore);
-    const confidence = aiClassification ? aiClassification.confidence : (verdict === 'PHISHING' ? 0.94 : verdict === 'SUSPICIOUS' ? 0.82 : 0.91);
+    // Without an AI verdict, confidence follows how clear-cut the score is: a "legitimate" verdict with
+    // some findings, or a "suspicious" one near a threshold, is less certain.
+    const criticalHit = riskBreakdown.items.some(i => i.triggered && i.critical);
+    const confidence = aiClassification
+      ? aiClassification.confidence
+      : verdict === 'PHISHING'
+        ? (criticalHit || riskScore >= 90 ? 0.95 : 0.85)
+        : verdict === 'SUSPICIOUS'
+          ? 0.7
+          : (riskScore === 0 ? 0.8 : 0.65);
 
     const report: PhishPilotReport = {
       id: crypto.randomUUID(),
