@@ -120,6 +120,8 @@ export class RiskScorerService {
     const senderAge = headerAnalysis.senderDomainAgeDays;
     add('Newly Registered Sender Domain (<30 days)', 25, senderAge !== undefined && senderAge !== null && senderAge < 30,
       senderAge !== undefined && senderAge !== null ? `${fromDomain} registered ${senderAge} day(s) ago` : 'Sender domain age unknown');
+    add('Recently Registered Sender Domain (30-89 days)', 10, senderAge !== undefined && senderAge !== null && senderAge >= 30 && senderAge < 90,
+      senderAge !== undefined && senderAge !== null ? `${fromDomain} registered ${senderAge} day(s) ago` : 'Sender domain age unknown');
 
     // 3. Content, English and Swedish, on visible text with links removed. Ordinary mail says "log in" and
     //    "urgent" too, so these weigh less when the sender is fully authenticated (DMARC pass, and
@@ -145,6 +147,9 @@ export class RiskScorerService {
     const youngUrl = urlAnalysis.find(u => u.domainAgeDays !== null && u.domainAgeDays < 30);
     add('Newly Registered Link Domain (<30 days)', 25, !!youngUrl,
       youngUrl ? `${orgDomain(youngUrl.domain)} registered ${youngUrl.domainAgeDays} day(s) ago` : 'No links to domains known to be younger than 30 days');
+    const recentUrl = !youngUrl && urlAnalysis.find(u => u.domainAgeDays !== null && u.domainAgeDays < 90);
+    add('Recently Registered Link Domain (30-89 days)', 10, !!recentUrl,
+      recentUrl ? `${orgDomain(recentUrl.domain)} registered ${recentUrl.domainAgeDays} day(s) ago` : 'No links to domains younger than 90 days');
 
     const deceptive = urlAnalysis.find(u => u.isDeceptive
       && !MAILING_SERVICES.includes(orgDomain(u.domain))
