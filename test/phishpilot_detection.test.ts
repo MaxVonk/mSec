@@ -35,6 +35,33 @@ async function score(file: string) {
 }
 
 describe('PhishPilot detection', () => {
+  it('GitHub-branded Attack Simulation mail without delivery headers is PHISHING and named as a simulation', async () => {
+    const r = await score('github_simulation_no_headers.eml');
+    assert.strictEqual(r.breakdown.deterministicVerdict, 'PHISHING', r.fired.join(', '));
+    assert.ok(r.fired.includes('Phishing Simulation Link'), r.fired.join(', '));
+    assert.ok(r.fired.includes('Sender Could Not Be Verified'), r.fired.join(', '));
+    assert.ok(r.fired.includes('Brand Sender Address With Links Elsewhere'), r.fired.join(', '));
+  });
+
+  it('forged GitHub sender without authentication, linking to another domain, is not LEGITIMATE', async () => {
+    const r = await score('github_spoof_no_headers.eml');
+    assert.notStrictEqual(r.breakdown.deterministicVerdict, 'LEGITIMATE', r.fired.join(', '));
+    assert.ok(r.fired.includes('Sender Could Not Be Verified'), r.fired.join(', '));
+    assert.ok(r.fired.includes('Brand Sender Address With Links Elsewhere'), r.fired.join(', '));
+  });
+
+  it('authenticated GitHub notification linking to github.com stays LEGITIMATE', async () => {
+    const r = await score('legit_github_notification.eml');
+    assert.strictEqual(r.breakdown.deterministicVerdict, 'LEGITIMATE', r.fired.join(', '));
+    assert.deepStrictEqual(r.fired, []);
+  });
+
+  it('internal mail (Exchange AuthAs Internal) without Authentication-Results is not "unverified"', async () => {
+    const r = await score('legit_internal_no_auth_results.eml');
+    assert.strictEqual(r.breakdown.deterministicVerdict, 'LEGITIMATE', r.fired.join(', '));
+    assert.ok(!r.fired.includes('Sender Could Not Be Verified'));
+  });
+
   it('Swedish Microsoft 365 password phish with valid SPF/DKIM/DMARC is PHISHING', async () => {
     const r = await score('swedish_credential_phish.eml');
     assert.strictEqual(r.breakdown.deterministicVerdict, 'PHISHING');
