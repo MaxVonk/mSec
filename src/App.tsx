@@ -111,6 +111,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     fetchCurrentUser();
+    const onUnauthorized = () => setCurrentUser(null);
+    window.addEventListener('msec:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('msec:unauthorized', onUnauthorized);
   }, []);
 
   const handleLogout = async () => {

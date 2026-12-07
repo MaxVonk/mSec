@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   UnifiedIncident, 
   IncidentSeverity, 
@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { correlateSiemXdrIncidents, formatIncidentDateTime } from '../utils/incidentCorrelator';
 import { recommendPlaybook } from '../utils/playbookRecommender';
+
+const PAGE_SIZE = 20;
 
 interface IncidentListProps {
   incidents: UnifiedIncident[];
@@ -156,6 +158,11 @@ export const IncidentList: React.FC<IncidentListProps> = ({
     return list;
   }, [correlatedList, timeRange, sortBy]);
 
+  // The front page shows 20 cases at a time; "Show more" adds the next 20. Changing the filter or sort starts over.
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  useEffect(() => setVisibleCount(PAGE_SIZE), [timeRange, sortBy, mergeSiemXdr, incidents]);
+  const visibleIncidents = filteredAndSortedIncidents.slice(0, visibleCount);
+
   const toggleSelect = (id: string) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -169,10 +176,10 @@ export const IncidentList: React.FC<IncidentListProps> = ({
   };
 
   const toggleSelectAll = () => {
-    if (selectedIds.size === filteredAndSortedIncidents.length) {
+    if (selectedIds.size === visibleIncidents.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(filteredAndSortedIncidents.map(i => i.id)));
+      setSelectedIds(new Set(visibleIncidents.map(i => i.id)));
     }
   };
 
@@ -233,8 +240,8 @@ export const IncidentList: React.FC<IncidentListProps> = ({
     }
   };
 
-  const allSelected = filteredAndSortedIncidents.length > 0 && selectedIds.size === filteredAndSortedIncidents.length;
-  const someSelected = selectedIds.size > 0 && selectedIds.size < filteredAndSortedIncidents.length;
+  const allSelected = visibleIncidents.length > 0 && selectedIds.size === visibleIncidents.length;
+  const someSelected = selectedIds.size > 0 && selectedIds.size < visibleIncidents.length;
 
   return (
     <div className="space-y-4">
@@ -540,9 +547,10 @@ export const IncidentList: React.FC<IncidentListProps> = ({
             </button>
           )}
           <span>
-            Showing <strong className="text-slate-200">{filteredAndSortedIncidents.length}</strong>
+            Showing <strong className="text-slate-200">{visibleIncidents.length}</strong>
+            {visibleIncidents.length < filteredAndSortedIncidents.length && ` of ${filteredAndSortedIncidents.length}`}
             {timeRange !== 'ALL' && <span className="text-cyan-400 font-medium"> ({timeRange === '24H' ? 'Last 24 Hours' : timeRange === '7D' ? 'Last 7 Days' : 'Last 30 Days'})</span>}
-            {filteredAndSortedIncidents.length !== incidents.length && ` of ${incidents.length} total`}
+            {filteredAndSortedIncidents.length !== incidents.length && ` (${incidents.length} total)`}
           </span>
         </div>
         <span className="text-slate-500 font-mono text-[11px]">
@@ -575,7 +583,7 @@ export const IncidentList: React.FC<IncidentListProps> = ({
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredAndSortedIncidents.map((incident) => {
+          {visibleIncidents.map((incident) => {
             const providerInfo = getProviderBadge(incident.provider);
             const pendingActions = incident.threatAssessment?.containmentActions.filter(a => a.status === 'PENDING').length || 0;
             const isSelected = selectedIds.has(incident.id);
@@ -759,6 +767,14 @@ export const IncidentList: React.FC<IncidentListProps> = ({
               </div>
             );
           })}
+          {visibleIncidents.length < filteredAndSortedIncidents.length && (
+            <button
+              onClick={() => setVisibleCount(c => c + PAGE_SIZE)}
+              className="w-full py-2.5 text-xs font-semibold text-slate-300 bg-slate-900/60 hover:bg-slate-800 border border-slate-800 rounded-lg transition-colors cursor-pointer"
+            >
+              Show {Math.min(PAGE_SIZE, filteredAndSortedIncidents.length - visibleIncidents.length)} more ({filteredAndSortedIncidents.length - visibleIncidents.length} not shown)
+            </button>
+          )}
         </div>
       )}
     </div>

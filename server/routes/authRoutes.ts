@@ -1,20 +1,9 @@
 import { Router } from 'express';
 import { AuthService } from '../services/authService.js';
 import { UserStore } from '../services/userStore.js';
+import { getSessionId } from '../middleware/auth.js';
 
 const router = Router();
-
-function getSessionId(req: any): string | undefined {
-  const authHeader = req.headers.authorization;
-  const cookieHeader = req.headers.cookie;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    return authHeader.slice(7);
-  } else if (cookieHeader) {
-    const match = cookieHeader.match(/msec_session=([a-zA-Z0-9_-]+)/);
-    if (match) return match[1];
-  }
-  return undefined;
-}
 
 // 1. Password Login
 router.post('/login', (req, res) => {
@@ -151,7 +140,7 @@ userRouter.get('/', (req, res) => {
   const currentUser = AuthService.getSession(sessionId);
 
   // In authenticated sessions, only allow ADMIN
-  if (currentUser.isAuthenticated && currentUser.role !== 'ADMIN') {
+  if (!currentUser.isAuthenticated || currentUser.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Access denied: Administrator role required.' });
   }
 
@@ -162,7 +151,7 @@ userRouter.post('/', (req, res) => {
   const sessionId = getSessionId(req);
   const currentUser = AuthService.getSession(sessionId);
 
-  if (currentUser.isAuthenticated && currentUser.role !== 'ADMIN') {
+  if (!currentUser.isAuthenticated || currentUser.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Access denied: Administrator role required.' });
   }
 
@@ -179,7 +168,7 @@ userRouter.patch('/:id', (req, res) => {
   const currentUser = AuthService.getSession(sessionId);
 
   const isSelf = currentUser.isAuthenticated && currentUser.id === req.params.id;
-  const isAdmin = currentUser.role === 'ADMIN' || !currentUser.isAuthenticated;
+  const isAdmin = currentUser.isAuthenticated && currentUser.role === 'ADMIN';
 
   if (!isAdmin && !isSelf) {
     return res.status(403).json({ error: 'Access denied.' });
@@ -201,7 +190,7 @@ userRouter.delete('/:id', (req, res) => {
   const sessionId = getSessionId(req);
   const currentUser = AuthService.getSession(sessionId);
 
-  if (currentUser.isAuthenticated && currentUser.role !== 'ADMIN') {
+  if (!currentUser.isAuthenticated || currentUser.role !== 'ADMIN') {
     return res.status(403).json({ error: 'Access denied: Administrator role required.' });
   }
 

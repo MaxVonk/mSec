@@ -50,6 +50,8 @@ export const DataImportModal: React.FC<DataImportModalProps> = ({
     clientSecret: '',
   });
   const [testingGraph, setTestingGraph] = useState(false);
+  // The server never sends secrets back, only whether one is saved.
+  const [savedSecrets, setSavedSecrets] = useState({ graph: false, sentinel: false });
   const [syncingGraph, setSyncingGraph] = useState(false);
 
   // Sentinel Connector state
@@ -92,6 +94,7 @@ export const DataImportModal: React.FC<DataImportModalProps> = ({
       fetch('/api/connectors')
         .then(res => res.json())
         .then((data: any) => {
+          setSavedSecrets({ graph: !!data?.graph?.hasClientSecret, sentinel: !!data?.sentinel?.hasClientSecret });
           if (data?.graph) {
             setGraphConfig(prev => ({
               tenantId: data.graph.tenantId || prev.tenantId,
@@ -617,7 +620,7 @@ export const DataImportModal: React.FC<DataImportModalProps> = ({
                   <label className="block text-xs font-medium text-slate-300 mb-1">Client Secret Value</label>
                   <input
                     type="password"
-                    placeholder="••••••••••••••••••••••••"
+                    placeholder={savedSecrets.graph ? 'Saved (leave empty to keep it)' : 'Not set'}
                     value={graphConfig.clientSecret}
                     onChange={(e) => setGraphConfig({ ...graphConfig, clientSecret: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-100 font-mono focus:border-cyan-500 focus:outline-none"
@@ -715,7 +718,7 @@ export const DataImportModal: React.FC<DataImportModalProps> = ({
                   <label className="block text-xs font-medium text-slate-300 mb-1">Client Secret</label>
                   <input
                     type="password"
-                    placeholder="••••••••••••••••••••••••"
+                    placeholder={savedSecrets.sentinel ? 'Saved (leave empty to keep it)' : 'Not set'}
                     value={sentinelConfig.clientSecret}
                     onChange={(e) => setSentinelConfig({ ...sentinelConfig, clientSecret: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-100 font-mono focus:border-cyan-500 focus:outline-none"
