@@ -25,6 +25,7 @@ import { ThreatFeedService } from './services/threatFeedService';
 
 import authRoutes, { userRouter } from './routes/authRoutes';
 import threatFeedRoutes from './routes/threatFeedRoutes';
+import { apiAuth } from './middleware/auth';
 
 SyncLogService.init().catch(err => console.error('[SyncLog] Init error:', err));
 MailboxPollerService.init().catch(err => console.error('[MailboxPoller] Init error:', err));
@@ -71,6 +72,9 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 
 
 app.use(cors());
 app.use(express.json({ limit: '25mb' }));
+
+// Login and role checks for everything under /api (see server/middleware/auth.ts for the public routes).
+app.use('/api', apiAuth);
 
 // Authentication routes (Microsoft Entra SSO & Local Auth)
 app.use('/api/auth', authRoutes);
@@ -402,19 +406,32 @@ app.post('/api/import/file', upload.single('file'), (req, res) => {
 });
 
 // Connector configurations
+// Secrets never leave the server: the API reports only whether one is saved.
+const maskConnectorSecrets = (config: ReturnType<typeof store.getConfig>) => ({
+  graph: { ...config.graph, clientSecret: '', hasClientSecret: !!config.graph?.clientSecret },
+  sentinel: { ...config.sentinel, clientSecret: '', hasClientSecret: !!config.sentinel?.clientSecret },
+});
+
+// An empty secret in a save means "keep the saved one".
+const withoutEmptySecret = (section: any) => {
+  if (!section || typeof section !== 'object') return {};
+  const { clientSecret, hasClientSecret, ...rest } = section;
+  return clientSecret ? { ...rest, clientSecret } : rest;
+};
+
 app.get('/api/connectors', (req, res) => {
-  res.json(store.getConfig());
+  res.json(maskConnectorSecrets(store.getConfig()));
 });
 
 app.post('/api/connectors', (req, res) => {
   try {
     const current = store.getConfig();
     const updated = {
-      graph: { ...current.graph, ...req.body?.graph },
-      sentinel: { ...current.sentinel, ...req.body?.sentinel },
+      graph: { ...current.graph, ...withoutEmptySecret(req.body?.graph) },
+      sentinel: { ...current.sentinel, ...withoutEmptySecret(req.body?.sentinel) },
     };
     store.updateConfig(updated);
-    res.json({ success: true, config: store.getConfig() });
+    res.json({ success: true, config: maskConnectorSecrets(store.getConfig()) });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

@@ -102,7 +102,7 @@ router.get('/reports/:id', async (req, res, next) => {
 
 router.post('/reports/:id/purge', async (req, res, next) => {
   try {
-    const operator = req.body?.operator || 'SOC Analyst';
+    const operator = res.locals.user?.displayName || res.locals.user?.email || 'SOC Analyst';
     const log = await RemediationService.purgeTenantMailboxes(req.params.id, operator);
     const updated = await PhishPilotStore.getById(req.params.id);
     res.json({ success: true, log, report: updated });
@@ -113,7 +113,7 @@ router.post('/reports/:id/purge', async (req, res, next) => {
 
 router.post('/reports/:id/block-sender', async (req, res, next) => {
   try {
-    const operator = req.body?.operator || 'SOC Analyst';
+    const operator = res.locals.user?.displayName || res.locals.user?.email || 'SOC Analyst';
     const targetType = req.body?.targetType === 'domain' ? 'domain' : 'sender';
     const log = await RemediationService.blockSenderOrDomain(req.params.id, targetType, operator);
     const updated = await PhishPilotStore.getById(req.params.id);
@@ -125,7 +125,7 @@ router.post('/reports/:id/block-sender', async (req, res, next) => {
 
 router.post('/reports/:id/revoke-sessions', async (req, res, next) => {
   try {
-    const operator = req.body?.operator || 'SOC Analyst';
+    const operator = res.locals.user?.displayName || res.locals.user?.email || 'SOC Analyst';
     const log = await RemediationService.revokeUserSessions(req.params.id, operator);
     const updated = await PhishPilotStore.getById(req.params.id);
     res.json({ success: true, log, report: updated });
