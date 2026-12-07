@@ -1,5 +1,9 @@
 import { simpleParser, ParsedMail } from 'mailparser';
 import { ParsedEmail } from '../../types/phishpilot.js';
+import { extractLinks, htmlToText } from './domainUtils.js';
+
+/** Attachment types that browsers render, so links and forms inside them are live. */
+const HTML_LIKE = /\.(html?|xhtml|shtml|svg|mht|mhtml)$/i;
 
 export class EmailParserService {
   public static async parse(emlContent: string | Buffer): Promise<ParsedEmail> {
@@ -18,8 +22,12 @@ export class EmailParserService {
 
     const headersMap: Record<string, string> = {};
     parsed.headers.forEach((value, key) => {
-      headersMap[key.toLowerCase()] = getHeaderString(value);
+      // Repeated headers (Received, Authentication-Results) come as arrays, topmost first. The topmost
+      // Authentication-Results is the one our own mail system added; older ones can be forged by the sender.
+      headersMap[key.toLowerCase()] = Array.isArray(value) ? getHeaderString(value[0]) : getHeaderString(value);
     });
+    const receivedRaw = parsed.headers.get('received');
+    const receivedHeaders = (Array.isArray(receivedRaw) ? receivedRaw : receivedRaw ? [receivedRaw] : []).map(getHeaderString);
 
     // 1. Check if this email has a nested attached email (e.g. Outlook Report Phishing button or Forward as Attachment)
     const attachedEmail = (parsed.attachments || []).find(att => {
@@ -71,19 +79,26 @@ export class EmailParserService {
       }
     }
     
-    // Extract URLs (simple regex)
-    const urlRegex = /(https?:\/\/[^\s<>'"]+)/gi;
-    const plainUrls = Array.from(plainTextBody.matchAll(urlRegex), m => m[1]);
-    const htmlUrls = Array.from(htmlBody.matchAll(urlRegex), m => m[1]);
-    
-    const urls = Array.from(new Set([...plainUrls, ...htmlUrls]));
-
     const attachments = (parsed.attachments || []).map(att => ({
       filename: att.filename || 'unknown',
       mimeType: att.contentType || 'application/octet-stream',
       size: att.size || 0,
       content: att.content
     }));
+
+    // Links: real destinations (Safe Links etc. unwrapped), with the visible link text, plus links and
+    // form targets inside HTML/SVG attachments, which open in a browser.
+    const links: NonNullable<ParsedEmail['links']> = extractLinks(htmlBody, plainTextBody);
+    for (const att of attachments) {
+      if (HTML_LIKE.test(att.filename) || /text\/html|image\/svg/i.test(att.mimeType)) {
+        const attHtml = att.content.toString('utf8');
+        for (const l of extractLinks(attHtml, '')) {
+          if (!links.some(x => x.url === l.url)) links.push({ ...l, inAttachment: att.filename });
+        }
+      }
+    }
+    const urls = links.map(l => l.url);
+    const visibleText = [plainTextBody, htmlBody ? htmlToText(htmlBody) : ''].filter(Boolean).join('\n');
 
     const returnPathRaw = parsed.headers.get('return-path');
     const returnPath = returnPathRaw ? getHeaderString(returnPathRaw) : (headersMap['return-path'] || null);
@@ -100,6 +115,9 @@ export class EmailParserService {
       plainTextBody,
       htmlBody,
       urls,
+      links,
+      visibleText,
+      receivedHeaders,
       attachments,
       isForwarded,
       forwardedBy

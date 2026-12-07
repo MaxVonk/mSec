@@ -11,7 +11,14 @@ export interface ParsedEmail {
   headersMap: Record<string, string>;
   plainTextBody: string;
   htmlBody: string;
+  /** Real link destinations (rewritten links such as Safe Links are unwrapped). */
   urls: string[];
+  /** Links with their visible text; inAttachment is set for links found inside an HTML/SVG attachment. */
+  links?: { url: string; wrappedUrl?: string; text?: string; inAttachment?: string }[];
+  /** Subject-free visible text: plain body plus HTML body with tags removed. */
+  visibleText?: string;
+  /** All Received headers, topmost first. */
+  receivedHeaders?: string[];
   attachments: {
     filename: string;
     mimeType: string;
@@ -64,6 +71,10 @@ export interface HeaderAnalysisResult {
   originIps: string[];
   checks: HeaderCheck[];
   dnsAuth?: DnsAuthDetails;
+  /** Microsoft 365 composite authentication (compauth), the verdict Exchange Online itself reached. */
+  compauth?: { result: 'pass' | 'fail' | 'softfail' | 'none' | 'unknown'; reason?: string };
+  /** Days since the sender's domain was registered (RDAP); null when unknown. */
+  senderDomainAgeDays?: number | null;
 }
 
 export interface ReputationSource {
@@ -91,6 +102,16 @@ export interface UrlAnalysisResult {
   isDeceptive: boolean;
   reputationSources: ReputationSource[];
   homoglyph?: HomoglyphResult;
+  /** The link as written in the mail, when it was rewritten (e.g. by Safe Links). */
+  wrappedUrl?: string;
+  /** The link's visible text. */
+  linkText?: string;
+  /** A brand name used in a domain the brand doesn't own. */
+  brandImpersonation?: string;
+  /** Where domainAgeDays came from: an RDAP registration date, or unknown. */
+  domainAgeSource?: 'rdap' | 'unknown';
+  /** Set when the link was found inside an HTML/SVG attachment. */
+  inAttachment?: string;
 }
 
 export interface QrCodeAnalysisResult {
@@ -114,6 +135,10 @@ export interface AttachmentAnalysisResult {
   isPasswordProtected: boolean;
   isMalicious: boolean;
   reputationSources: ReputationSource[];
+  /** HTML/SVG attachment that asks for a password or posts a form. */
+  hasCredentialForm?: boolean;
+  /** HTML, SVG and similar files that open in a browser. */
+  isHtmlLike?: boolean;
 }
 
 export interface AiClassification {
@@ -155,6 +180,8 @@ export interface RiskScoreItem {
   points: number;
   triggered: boolean;
   detail?: string;
+  /** A finding that makes the mail phishing on its own, whatever the total score. */
+  critical?: boolean;
 }
 
 export interface RiskScoreBreakdown {

@@ -66,9 +66,8 @@ export class MicrosoftSecurityLookupService {
                 riskDetail: 'Verified internal employee in Microsoft Entra ID'
               };
             } else {
-              // Sender is NOT in directory, but uses executive/internal claims
-              const isExternal = !senderEmail.endsWith(graphConfig.tenantId.toLowerCase());
-              const impersonationDetected = isVipClaim && isExternal;
+              // Sender is NOT in the directory (so external) but claims executive/internal authority.
+              const impersonationDetected = isVipClaim;
 
               enrichment.senderEntraStatus = {
                 isInternalUser: false,
@@ -85,7 +84,8 @@ export class MicrosoftSecurityLookupService {
           }
         }
 
-        // 3. Query Microsoft Defender Threat Intelligence (MDTI) for extracted host reputation
+        // 3. Query Microsoft Defender Threat Intelligence (MDTI) for extracted host reputation.
+        //    parsed.urls are real destinations (Safe Links unwrapped), so this checks the actual target.
         if (parsed.urls.length > 0) {
           try {
             const firstUrl = new URL(parsed.urls[0]);

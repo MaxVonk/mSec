@@ -1,158 +1,108 @@
 import dns from 'node:dns/promises';
 import { ParsedEmail, HeaderAnalysisResult, HeaderCheck, DnsAuthDetails } from '../../types/phishpilot.js';
+import { emailDomain, orgDomain, sameOrg } from './domainUtils.js';
+import { UrlAnalyzerService } from './urlAnalyzer.js';
 
 export class HeaderAnalyzerService {
   public static async analyze(parsed: ParsedEmail): Promise<HeaderAnalysisResult> {
+    // The topmost Authentication-Results header is the one our own mail system added (see EmailParser).
     const authResults = parsed.headersMap['authentication-results'] || '';
-    
-    // 1. Gateway header results
+
+    // 1. Gateway header results. These are the only source of pass/fail: a DNS record merely existing
+    //    says nothing about whether this message passed, so DNS lookups below are informational only.
     let gatewaySpf = this.extractAuthResult(authResults, 'spf');
     let gatewayDkim = this.extractAuthResult(authResults, 'dkim');
     let gatewayDmarc = this.extractAuthResult(authResults, 'dmarc');
+    let compauth: HeaderAnalysisResult['compauth'] = authResults ? { result: this.extractAuthResult(authResults, 'compauth') } : undefined;
+    const reasonMatch = authResults.match(/compauth=\w+\s+reason=(\d+)/i);
+    if (compauth && reasonMatch) compauth.reason = reasonMatch[1];
+    if (compauth?.result === 'unknown') compauth = undefined;
 
-    // Mismatches
-    const extractDomain = (emailStr: string) => {
-      const match = emailStr.match(/@([\w.-]+)/);
-      return match ? match[1].toLowerCase() : null;
-    };
+    const fromDomain = emailDomain(parsed.from);
 
-    const fromDomain = extractDomain(parsed.from);
-
-    // If email was forwarded by an internal employee, do not credit internal reporter's SPF/DKIM to external sender
+    // If the email was forwarded by an internal employee, the reporter's own SPF/DKIM must not be credited
+    // to the external sender.
     if (parsed.isForwarded && parsed.forwardedBy) {
-      const reporterDomain = extractDomain(parsed.forwardedBy);
-      if (reporterDomain && fromDomain && reporterDomain !== fromDomain) {
-        gatewaySpf = 'none';
-        gatewayDkim = 'none';
-        gatewayDmarc = 'none';
-      }
-    }
-    let replyToMismatch = false;
-    if (parsed.replyTo) {
-      const replyToDomain = extractDomain(parsed.replyTo);
-      if (fromDomain && replyToDomain && fromDomain !== replyToDomain) {
-        replyToMismatch = true;
+      const reporterDomain = emailDomain(parsed.forwardedBy);
+      if (reporterDomain && fromDomain && !sameOrg(reporterDomain, fromDomain)) {
+        gatewaySpf = 'unknown';
+        gatewayDkim = 'unknown';
+        gatewayDmarc = 'unknown';
+        compauth = undefined;
       }
     }
 
-    let returnPathMismatch = false;
-    if (parsed.returnPath) {
-      const returnPathDomain = extractDomain(parsed.returnPath);
-      if (fromDomain && returnPathDomain && fromDomain !== returnPathDomain) {
-        returnPathMismatch = true;
-      }
-    }
+    // Mismatches are judged per organisation, so bounce.contoso.com is the same sender as contoso.com.
+    const replyToDomain = emailDomain(parsed.replyTo);
+    const replyToMismatch = !!(fromDomain && replyToDomain && !sameOrg(fromDomain, replyToDomain));
+    const returnPathDomain = emailDomain(parsed.returnPath);
+    const returnPathMismatch = !!(fromDomain && returnPathDomain && !sameOrg(fromDomain, returnPathDomain));
 
-    let receivedHops = 0;
+    const received = parsed.receivedHeaders ?? (parsed.headersMap['received'] ? [parsed.headersMap['received']] : []);
     const originIps: string[] = [];
-
-    for (const [key, value] of Object.entries(parsed.headersMap)) {
-      if (key === 'received') {
-        receivedHops++;
-        const ipMatch = value.match(/\[(\d{1,3}(?:\.\d{1,3}){3})\]/);
-        if (ipMatch) {
-          originIps.push(ipMatch[1]);
-        }
-      }
+    for (const value of received) {
+      for (const m of value.matchAll(/[[(](\d{1,3}(?:\.\d{1,3}){3})[\])]/g)) originIps.push(m[1]);
     }
 
-    // 2. Perform live DNS checks
-    const targetDomain = fromDomain || (parsed.returnPath ? extractDomain(parsed.returnPath) : null);
+    // 2. Live DNS lookups: shown in the report as context, never turned into a pass.
+    const targetDomain = fromDomain || returnPathDomain;
     const dnsAuth: DnsAuthDetails = {};
-
-    let finalSpf = gatewaySpf;
-    let finalDkim = gatewayDkim;
-    let finalDmarc = gatewayDmarc;
-
-    let spfDetail = `Sender Policy Framework gateway status: ${gatewaySpf}`;
-    let dkimDetail = `DomainKeys Identified Mail gateway status: ${gatewayDkim}`;
-    let dmarcDetail = `DMARC gateway status: ${gatewayDmarc}`;
+    let senderDomainAgeDays: number | null = null;
+    let spfDetail = `SPF result from the receiving mail system: ${gatewaySpf}`;
+    let dkimDetail = `DKIM result from the receiving mail system: ${gatewayDkim}`;
+    let dmarcDetail = `DMARC result from the receiving mail system: ${gatewayDmarc}`;
+    if (!authResults) {
+      const note = ' (no Authentication-Results header: the message was not checked by a receiving mail system, or the header was stripped)';
+      spfDetail += note;
+      dkimDetail += note;
+      dmarcDetail += note;
+    }
 
     if (targetDomain) {
-      try {
-        // A. Query live SPF record
-        const liveSpf = await this.resolveLiveSpf(targetDomain);
-        if (liveSpf) {
-          dnsAuth.spfRecord = liveSpf;
-          if (finalSpf === 'unknown' || finalSpf === 'none') {
-            finalSpf = 'pass';
-            spfDetail = `Live DNS SPF TXT record found on ${targetDomain}: "${liveSpf}"`;
-          } else {
-            spfDetail += ` (Live DNS SPF record: "${liveSpf.slice(0, 50)}...")`;
-          }
-        }
-      } catch (e) {
-        // DNS lookup failed
+      const [liveSpf, liveDmarc, ageDays] = await Promise.all([
+        this.resolveLiveSpf(targetDomain),
+        this.resolveLiveDmarc(targetDomain),
+        UrlAnalyzerService.domainAgeDays(orgDomain(targetDomain)),
+      ]);
+      senderDomainAgeDays = ageDays;
+      if (liveSpf) {
+        dnsAuth.spfRecord = liveSpf;
+        spfDetail += ` (published SPF record: "${liveSpf.slice(0, 80)}")`;
+      }
+      if (liveDmarc) {
+        dnsAuth.dmarcRecord = liveDmarc;
+        const policyMatch = liveDmarc.match(/p=([a-zA-Z0-9_-]+)/);
+        dnsAuth.dmarcPolicy = policyMatch ? policyMatch[1].toLowerCase() : 'none';
+        dnsAuth.dmarcAlignment = returnPathMismatch ? 'unaligned' : 'aligned';
+        dmarcDetail += ` (published DMARC policy p=${dnsAuth.dmarcPolicy})`;
+      } else {
+        dnsAuth.dmarcAlignment = 'none';
+        dmarcDetail += ` (${targetDomain} publishes no DMARC policy)`;
       }
 
-      try {
-        // B. Query live DMARC record
-        const liveDmarc = await this.resolveLiveDmarc(targetDomain);
-        if (liveDmarc) {
-          dnsAuth.dmarcRecord = liveDmarc;
-          const policyMatch = liveDmarc.match(/p=([a-zA-Z0-9_-]+)/);
-          const policy = policyMatch ? policyMatch[1].toLowerCase() : 'none';
-          dnsAuth.dmarcPolicy = policy;
-
-          // Alignment check
-          const isAligned = !replyToMismatch && !returnPathMismatch;
-          dnsAuth.dmarcAlignment = isAligned ? 'aligned' : 'unaligned';
-
-          if (finalDmarc === 'unknown' || finalDmarc === 'none') {
-            finalDmarc = isAligned ? (finalSpf === 'pass' ? 'pass' : 'fail') : 'fail';
-            dmarcDetail = `Live DMARC policy '${policy}' evaluated on ${targetDomain} (Alignment: ${dnsAuth.dmarcAlignment})`;
-          } else {
-            dmarcDetail += ` (Live DMARC policy: p=${policy}, alignment: ${dnsAuth.dmarcAlignment})`;
-          }
-        }
-      } catch (e) {
-        // DNS lookup failed
-      }
-
-      try {
-        // C. Check DKIM selector if dkim-signature header present
-        const dkimSig = parsed.headersMap['dkim-signature'];
-        if (dkimSig) {
-          const sMatch = dkimSig.match(/s=([a-zA-Z0-9._-]+)/i);
-          const dMatch = dkimSig.match(/d=([a-zA-Z0-9._-]+)/i);
-          if (sMatch && dMatch) {
-            dnsAuth.dkimSelector = sMatch[1];
-            dnsAuth.dkimDomain = dMatch[1];
-            const hasKey = await this.resolveLiveDkim(dMatch[1], sMatch[1]);
-            dnsAuth.dkimKeyFound = hasKey;
-            if (hasKey) {
-              if (finalDkim === 'unknown') finalDkim = 'pass';
-              dkimDetail += ` (Live DKIM public key verified at ${sMatch[1]}._domainkey.${dMatch[1]})`;
-            }
-          }
-        }
-      } catch (e) {
-        // DNS lookup failed
+      const dkimSig = parsed.headersMap['dkim-signature'];
+      const sMatch = dkimSig?.match(/s=([a-zA-Z0-9._-]+)/i);
+      const dMatch = dkimSig?.match(/d=([a-zA-Z0-9._-]+)/i);
+      if (sMatch && dMatch) {
+        dnsAuth.dkimSelector = sMatch[1];
+        dnsAuth.dkimDomain = dMatch[1];
+        dnsAuth.dkimKeyFound = await this.resolveLiveDkim(dMatch[1], sMatch[1]);
+        if (fromDomain && !sameOrg(dMatch[1], fromDomain)) dkimDetail += ` (signed by ${dMatch[1]}, not the sender's domain ${fromDomain})`;
       }
     }
 
-    const spf: HeaderCheck = {
-      name: 'SPF',
-      result: finalSpf,
-      detail: spfDetail,
-      dnsRecord: dnsAuth.spfRecord
-    };
+    if (compauth) {
+      dmarcDetail += ` | Microsoft composite authentication: ${compauth.result}${compauth.reason ? ` (reason ${compauth.reason})` : ''}`;
+    }
 
+    const spf: HeaderCheck = { name: 'SPF', result: gatewaySpf, detail: spfDetail, dnsRecord: dnsAuth.spfRecord };
     const dkim: HeaderCheck = {
       name: 'DKIM',
-      result: finalDkim,
+      result: gatewayDkim,
       detail: dkimDetail,
-      dnsRecord: dnsAuth.dkimSelector ? `${dnsAuth.dkimSelector}._domainkey.${dnsAuth.dkimDomain}` : undefined
+      dnsRecord: dnsAuth.dkimSelector ? `${dnsAuth.dkimSelector}._domainkey.${dnsAuth.dkimDomain}` : undefined,
     };
-
-    const dmarc: HeaderCheck = {
-      name: 'DMARC',
-      result: finalDmarc,
-      detail: dmarcDetail,
-      dnsRecord: dnsAuth.dmarcRecord
-    };
-
-    const checks: HeaderCheck[] = [spf, dkim, dmarc];
+    const dmarc: HeaderCheck = { name: 'DMARC', result: gatewayDmarc, detail: dmarcDetail, dnsRecord: dnsAuth.dmarcRecord };
 
     return {
       spf,
@@ -160,10 +110,12 @@ export class HeaderAnalyzerService {
       dmarc,
       replyToMismatch,
       returnPathMismatch,
-      receivedHops,
+      receivedHops: received.length,
       originIps: Array.from(new Set(originIps)),
-      checks,
-      dnsAuth
+      checks: [spf, dkim, dmarc],
+      dnsAuth,
+      compauth,
+      senderDomainAgeDays,
     };
   }
 
@@ -199,14 +151,17 @@ export class HeaderAnalyzerService {
     }
   }
 
+  /**
+   * Reads e.g. "spf=softfail" from Authentication-Results. temperror counts as unknown; permerror
+   * (a broken record) counts as fail, since a message from such a domain can't be authenticated.
+   */
   private static extractAuthResult(header: string, mechanism: string): 'pass' | 'fail' | 'softfail' | 'none' | 'unknown' {
-    const regex = new RegExp(`${mechanism}=([\\w]+)`, 'i');
-    const match = header.match(regex);
+    const match = header.match(new RegExp(`(?:^|[\\s;])${mechanism}=(\\w+)`, 'i'));
     if (!match) return 'unknown';
     const val = match[1].toLowerCase();
-    if (val === 'pass' || val === 'fail' || val === 'softfail' || val === 'none') {
-      return val;
-    }
+    if (val === 'pass' || val === 'fail' || val === 'softfail' || val === 'none') return val;
+    if (val === 'permerror' || val === 'hardfail') return 'fail';
+    if (val === 'bestguesspass') return 'none';
     return 'unknown';
   }
 }
