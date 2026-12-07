@@ -1,0 +1,12 @@
+Authentication-Results: spf=pass (sender IP is 198.51.100.20) smtp.mailfrom=eligoclub.example; dkim=none (message not signed) header.d=none;dmarc=fail action=oreject header.from=eligoclub.example;compauth=fail reason=000
+X-MS-Exchange-Organization-SCL: 1
+From: "Josephine K" <jo@eligoclub.com>
+Reply-To: jo@eliqoclub.com
+To: sales@vermiculus.se
+Subject: Quotation Request for Project-538
+Date: Mon, 7 Dec 2026 12:00:00 +0000
+Message-ID: <q1@eligoclub.com>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Dear Sales, could you please share your procedure for requesting a quotation? We have an ongoing project and would like to engage your services urgently.

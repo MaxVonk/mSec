@@ -75,6 +75,10 @@ export interface HeaderAnalysisResult {
   compauth?: { result: 'pass' | 'fail' | 'softfail' | 'none' | 'unknown'; reason?: string };
   /** Days since the sender's domain was registered (RDAP); null when unknown. */
   senderDomainAgeDays?: number | null;
+  /** Reply-To is a lookalike of the sender's domain (eligoclub.com -> eliqoclub.com). */
+  replyToLookalike?: boolean;
+  /** What the receiving system did on a DMARC failure (none, quarantine, reject, oreject, ...). */
+  dmarcAction?: string;
 }
 
 export interface ReputationSource {
@@ -112,6 +116,8 @@ export interface UrlAnalysisResult {
   domainAgeSource?: 'rdap' | 'unknown';
   /** Set when the link was found inside an HTML/SVG attachment. */
   inAttachment?: string;
+  /** Free web hosting the link points to (edgeone.app, pages.dev, ...). */
+  freeHosting?: string;
 }
 
 export interface QrCodeAnalysisResult {

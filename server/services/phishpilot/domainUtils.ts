@@ -53,9 +53,10 @@ export const BRANDS: Brand[] = [
   {
     name: 'Microsoft',
     tokens: ['microsoft', 'office365', 'office 365', 'microsoft 365', 'm365', 'o365', 'outlook', 'onedrive', 'sharepoint', 'azure'],
-    domains: ['microsoft.com', 'office.com', 'office365.com', 'outlook.com', 'live.com', 'microsoftonline.com', 'sharepoint.com', 'onmicrosoft.com', 'azure.com', 'microsoft365.com', 'msn.com', 'skype.com', 'teams.microsoft.com', 'mail.microsoft', 'cloud.microsoft'],
+    domains: ['microsoft.com', 'office.com', 'office365.com', 'outlook.com', 'live.com', 'microsoftonline.com', 'sharepoint.com', 'onmicrosoft.com', 'azure.com', 'microsoft365.com', 'msn.com', 'skype.com', 'teams.microsoft.com', 'mail.microsoft', 'cloud.microsoft', 'aka.ms', 'microsoftstore.com', 'bing.com', 'linkedin.com'],
   },
   { name: 'DocuSign', tokens: ['docusign'], domains: ['docusign.com', 'docusign.net'] },
+  { name: 'GitHub', tokens: ['github'], domains: ['github.com', 'githubusercontent.com', 'github.io', 'githubassets.com'] },
   { name: 'Adobe', tokens: ['adobe', 'acrobat'], domains: ['adobe.com', 'adobesign.com', 'echosign.com'] },
   { name: 'Google', tokens: ['google', 'gmail'], domains: ['google.com', 'gmail.com', 'googlemail.com', 'youtube.com'] },
   { name: 'Apple', tokens: ['apple', 'icloud'], domains: ['apple.com', 'icloud.com', 'me.com'] },
@@ -216,4 +217,51 @@ export function htmlToText(html: string): string {
 /** HTML that asks for a password or posts a form somewhere: a credential-harvesting page. */
 export function hasCredentialForm(html: string): boolean {
   return /<input\b[^>]*type\s*=\s*["']?password/i.test(html) || (/<form\b/i.test(html) && /<input\b/i.test(html) && /(password|lösenord|passwd|login|logga in)/i.test(html));
+}
+
+/**
+ * Free web hosting, site builders and tunnels: anyone can publish a page there in minutes, so they are
+ * a favourite place for phishing pages. Legitimate business mail rarely links to them.
+ */
+const FREE_HOSTING = [
+  'edgeone.app', 'pages.dev', 'workers.dev', 'r2.dev', 'netlify.app', 'vercel.app', 'web.app', 'firebaseapp.com', 'glitch.me',
+  'onrender.com', 'herokuapp.com', 'repl.co', 'replit.app', 'ngrok.io', 'ngrok-free.app', 'trycloudflare.com', 'loca.lt',
+  'weebly.com', 'wixsite.com', 'godaddysites.com', 'square.site', 'webflow.io', 'framer.app', 'carrd.co', 'blogspot.com',
+  'firebasestorage.googleapis.com', 'storage.googleapis.com', 'blob.core.windows.net', 'web.core.windows.net', 'azurewebsites.net',
+  'ipfs.io', 'dweb.link', 'fleek.co', 'surge.sh', 'github.io', 'gitbook.io', 'notion.site', 'typedream.app', 'mystrikingly.com',
+  'jimdosite.com', 'yolasite.com', 'sites.google.com', 'forms.gle', 'jotform.com', 'formstack.com', 'hubspotpagebuilder.com',
+];
+
+/** The free-hosting service a host is on, if any. */
+export function freeHostingOf(host: string): string | null {
+  const h = host.toLowerCase();
+  return FREE_HOSTING.find((d) => h === d || h.endsWith(`.${d}`)) ?? null;
+}
+
+/** Edit distance (insertions, deletions, substitutions). */
+export function editDistance(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+  }
+  return dp[a.length][b.length];
+}
+
+/**
+ * Two different domains that look almost the same (eligoclub.com vs eliqoclub.com): the trick behind
+ * invoice fraud, where replies go to the attacker's lookalike.
+ */
+export function isLookalikeOf(a: string, b: string): boolean {
+  const x = orgDomain(a);
+  const y = orgDomain(b);
+  if (x === y) return false;
+  const nameX = x.split('.')[0];
+  const nameY = y.split('.')[0];
+  if (nameX.length < 4 || nameY.length < 4) return false;
+  if (nameX === nameY) return true; // same name, other TLD: contoso.com vs contoso.co
+  const d = editDistance(nameX, nameY);
+  return d > 0 && d <= (Math.max(nameX.length, nameY.length) >= 8 ? 2 : 1);
 }

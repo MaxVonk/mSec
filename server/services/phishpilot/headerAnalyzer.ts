@@ -1,6 +1,6 @@
 import dns from 'node:dns/promises';
 import { ParsedEmail, HeaderAnalysisResult, HeaderCheck, DnsAuthDetails } from '../../types/phishpilot.js';
-import { emailDomain, orgDomain, sameOrg } from './domainUtils.js';
+import { emailDomain, isLookalikeOf, orgDomain, sameOrg } from './domainUtils.js';
 import { UrlAnalyzerService } from './urlAnalyzer.js';
 
 export class HeaderAnalyzerService {
@@ -35,6 +35,7 @@ export class HeaderAnalyzerService {
     // Mismatches are judged per organisation, so bounce.contoso.com is the same sender as contoso.com.
     const replyToDomain = emailDomain(parsed.replyTo);
     const replyToMismatch = !!(fromDomain && replyToDomain && !sameOrg(fromDomain, replyToDomain));
+    const replyToLookalike = !!(replyToMismatch && fromDomain && replyToDomain && isLookalikeOf(fromDomain, replyToDomain));
     const returnPathDomain = emailDomain(parsed.returnPath);
     const returnPathMismatch = !!(fromDomain && returnPathDomain && !sameOrg(fromDomain, returnPathDomain));
 
@@ -116,6 +117,8 @@ export class HeaderAnalyzerService {
       dnsAuth,
       compauth,
       senderDomainAgeDays,
+      replyToLookalike,
+      dmarcAction: authResults.match(/dmarc=fail\s+action=([\w.]+)/i)?.[1]?.toLowerCase(),
     };
   }
 

@@ -1,6 +1,6 @@
 import { ParsedEmail, UrlAnalysisResult, ReputationSource } from '../../types/phishpilot.js';
 import { HomoglyphDetector } from './homoglyphDetector.js';
-import { brandInForeignDomain, orgDomain, sameOrg, unwrapUrl } from './domainUtils.js';
+import { brandInForeignDomain, freeHostingOf, orgDomain, sameOrg, unwrapUrl } from './domainUtils.js';
 
 export class UrlAnalyzerService {
   private static vtCache = new Map<string, ReputationSource>();
@@ -65,6 +65,11 @@ export class UrlAnalyzerService {
       reputationSources.push({ source: 'Domain Pattern', result: 'malicious', detail: `Phishing keyword in a domain on a frequently abused top-level domain (${domain})` });
     }
 
+    const freeHosting = freeHostingOf(domain);
+    if (freeHosting) {
+      reputationSources.push({ source: 'Hosting Check', result: 'suspicious', detail: `Hosted on ${freeHosting}, a free web host often used for phishing pages` });
+    }
+
     // 4. Links straight to an IP address are common for phishing pages.
     const isIpHost = /^\d{1,3}(\.\d{1,3}){3}$/.test(domain) || domain.startsWith('[');
     if (isIpHost) reputationSources.push({ source: 'Host Check', result: 'suspicious', detail: 'Link points to a bare IP address' });
@@ -93,6 +98,7 @@ export class UrlAnalyzerService {
       linkText: link.text,
       brandImpersonation: brand?.name,
       inAttachment: link.inAttachment,
+      freeHosting: freeHosting ?? undefined,
     };
   }
 

@@ -13,8 +13,10 @@ import { brandClaimedIn, brandInForeignDomain, displayName, emailDomain, isAnyBr
 
 /** Mailing services whose tracking and unsubscribe links appear in legitimate bulk mail. */
 const MAILING_SERVICES = [
-  'sendgrid.net', 'mailchimp.com', 'list-manage.com', 'mcsv.net', 'hubspotemail.net', 'hs-sites.com', 'mailgun.org', 'sparkpostmail.com',
-  'amazonses.com', 'exacttarget.com', 'mktomail.com', 'apsis.one', 'rule.se', 'createsend.com', 'cmail19.com', 'cmail20.com',
+  'sendgrid.net', 'mailchimp.com', 'list-manage.com', 'mcsv.net', 'hubspotemail.net', 'hs-sites.com', 'hs-sales-engage.com', 'mailgun.org',
+  'sparkpostmail.com', 'amazonses.com', 'exacttarget.com', 'mktomail.com', 'apsis.one', 'rule.se', 'rule.io', 'createsend.com', 'cmail19.com',
+  'cmail20.com', 'sendibt2.com', 'sendibt3.com', 'mailinblue.com', 'brevo.com', 'activehosted.com', 'emlnk9.com', 'eomail8.com',
+  'eocampaign1.com', 'marketingusercontent.com', 'dynamics.com', 'qualtrics.com', 'lumacdn.com', 'brxcdn.com',
 ];
 
 /** At or above: SUSPICIOUS. */
@@ -36,8 +38,8 @@ const CREDENTIALS = [
   /personnummer/i, /kortnummer/i, /(konto|användar)uppgifter/i,
 ];
 const PAYMENT = [
-  /wire transfer/i, /bank (details|account) (has |have )?(changed|updated)/i, /new bank account/i, /gift ?cards?/i, /overdue invoice|invoice (is )?overdue/i,
-  /nytt (konto|bankgiro|plusgiro)nummer/i, /ändrade bankuppgifter/i, /presentkort/i, /förfallen faktura|faktura(n)? har förfallit/i, /utebliven betalning/i,
+  /wire transfer/i, /bank (details|account) (has |have )?(changed|updated)/i, /new bank account/i, /(buy|purchase|get me|send me)[^.\n]{0,40}gift ?cards?/i, /overdue invoice|invoice (is )?overdue/i,
+  /nytt (konto|bankgiro|plusgiro)nummer/i, /ändrade bankuppgifter/i, /(köp|köpa|skaffa|skicka)[^.\n]{0,40}presentkort/i, /förfallen faktura|faktura(n)? har förfallit/i, /utebliven betalning/i,
 ];
 
 function matchesAny(text: string, patterns: RegExp[]): string | null {
@@ -74,8 +76,17 @@ export class RiskScorerService {
     add('SPF Authentication Failure', 15, spf === 'fail', headerAnalysis.spf.detail || `SPF status: ${spf}`);
     add('SPF Soft Failure', 8, spf === 'softfail', `SPF status: ${spf}`);
     add('DKIM Signature Failure', 10, headerAnalysis.dkim.result === 'fail', headerAnalysis.dkim.detail || `DKIM status: ${headerAnalysis.dkim.result}`);
-    add('DMARC Policy Failure', 25, headerAnalysis.dmarc.result === 'fail', headerAnalysis.dmarc.detail || `DMARC status: ${headerAnalysis.dmarc.result}`);
+    // With p=none the domain owner asks receivers to do nothing on failure, and mailing services often
+    // fail alignment for such domains: a weaker signal than a failure the owner wants enforced.
+    const dmarcFailed = headerAnalysis.dmarc.result === 'fail';
+    const dmarcEnforced = !headerAnalysis.dmarcAction || headerAnalysis.dmarcAction !== 'none';
+    add('DMARC Policy Failure', dmarcEnforced ? 25 : 10, dmarcFailed,
+      dmarcFailed && !dmarcEnforced
+        ? `DMARC failed, but the sender's policy is p=none (not enforced). ${headerAnalysis.dmarc.detail ?? ''}`
+        : headerAnalysis.dmarc.detail || `DMARC status: ${headerAnalysis.dmarc.result}`);
 
+    add('Reply-To Is a Lookalike of the Sender Domain', 40, !!headerAnalysis.replyToLookalike,
+      headerAnalysis.replyToLookalike ? `Replies go to ${emailDomain(parsed.replyTo)}, which imitates ${fromDomain}` : 'Reply-To does not imitate the sender domain', true);
     add('Reply-To Header Mismatch', 15, headerAnalysis.replyToMismatch,
       headerAnalysis.replyToMismatch ? `Replies go to ${parsed.replyTo}, not the sender's domain ${fromDomain}` : 'Reply-To matches sender domain');
     // Mailing services legitimately use their own bounce domains, so this weighs little.
@@ -119,7 +130,7 @@ export class RiskScorerService {
       malUrl ? `${malUrl.domain}: ${malUrl.reputationSources.filter(r => r.result === 'malicious').map(r => r.detail || r.source).join('; ') || 'flagged'}` : 'No links flagged by threat feeds or lookalike checks', true);
 
     const brandUrl = urlAnalysis.find(u => u.brandImpersonation);
-    add('Link Domain Uses a Brand Name', 25, !!brandUrl,
+    add('Link Domain Uses a Brand Name', 35, !!brandUrl,
       brandUrl ? `${brandUrl.domain} uses the name ${brandUrl.brandImpersonation} but is not a ${brandUrl.brandImpersonation} domain` : 'No links to domains borrowing a brand name');
 
     const youngUrl = urlAnalysis.find(u => u.domainAgeDays !== null && u.domainAgeDays < 30);
@@ -129,6 +140,10 @@ export class RiskScorerService {
     const deceptive = urlAnalysis.find(u => u.isDeceptive);
     add('Display URL Deception', 20, !!deceptive,
       deceptive ? `Link text "${deceptive.linkText}" leads to ${deceptive.domain}` : 'Link texts match their destinations');
+
+    const freeHost = urlAnalysis.find(u => u.freeHosting);
+    add('Link to Free Web Hosting', 25, !!freeHost,
+      freeHost ? `${freeHost.domain} is on ${freeHost.freeHosting}, where anyone can publish a page` : 'No links to free web hosting');
 
     // A link disguised as another site in a mail asking you to log in is the textbook credential phish.
     add('Credential Request With a Disguised Link', 30, !!deceptive && !!cred,

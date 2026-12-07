@@ -138,3 +138,29 @@ describe('PhishPilot helpers', () => {
     assert.strictEqual(shownDomain('Open HubSpot'), null);
   });
 });
+
+describe('PhishPilot patterns seen in real reports', () => {
+  it('Reply-To on a lookalike of the sender domain (g -> q) is PHISHING', async () => {
+    const r = await score('replyto_lookalike_bec.eml');
+    assert.strictEqual(r.headers.replyToLookalike, true);
+    assert.strictEqual(r.breakdown.deterministicVerdict, 'PHISHING');
+  });
+
+  it('a link to a fake SharePoint domain is at least SUSPICIOUS, even from an authenticated sender', async () => {
+    const r = await score('fake_sharepoint_link.eml');
+    assert.ok(r.fired.includes('Link Domain Uses a Brand Name'), r.fired.join(', '));
+    assert.notStrictEqual(r.breakdown.deterministicVerdict, 'LEGITIMATE');
+  });
+
+  it('a link to free web hosting is flagged', async () => {
+    const r = await score('free_hosting_link.eml');
+    assert.ok(r.fired.includes('Link to Free Web Hosting'), r.fired.join(', '));
+    assert.notStrictEqual(r.breakdown.deterministicVerdict, 'LEGITIMATE');
+  });
+
+  it('a newsletter failing DMARC under p=none is not phishing', async () => {
+    const r = await score('legit_newsletter_dmarc_none.eml');
+    assert.strictEqual(r.headers.dmarcAction, 'none');
+    assert.strictEqual(r.breakdown.deterministicVerdict, 'LEGITIMATE', `score ${r.breakdown.totalScore}: ${r.fired.join(', ')}`);
+  });
+});
