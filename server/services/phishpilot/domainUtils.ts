@@ -58,7 +58,7 @@ export const BRANDS: Brand[] = [
   { name: 'DocuSign', tokens: ['docusign'], domains: ['docusign.com', 'docusign.net'] },
   { name: 'GitHub', tokens: ['github'], domains: ['github.com', 'githubusercontent.com', 'github.io', 'githubassets.com'] },
   { name: 'Adobe', tokens: ['adobe', 'acrobat'], domains: ['adobe.com', 'adobesign.com', 'echosign.com'] },
-  { name: 'Google', tokens: ['google', 'gmail'], domains: ['google.com', 'gmail.com', 'googlemail.com', 'youtube.com'] },
+  { name: 'Google', tokens: ['google', 'gmail'], domains: ['google.com', 'gmail.com', 'googlemail.com', 'youtube.com', 'googleapis.com', 'gstatic.com', 'googleusercontent.com', 'ggpht.com', 'google.se', 'goo.gl', 'forms.gle'] },
   { name: 'Apple', tokens: ['apple', 'icloud'], domains: ['apple.com', 'icloud.com', 'me.com'] },
   { name: 'PayPal', tokens: ['paypal'], domains: ['paypal.com', 'paypal.se'] },
   { name: 'Dropbox', tokens: ['dropbox'], domains: ['dropbox.com', 'dropboxmail.com'] },
@@ -198,7 +198,7 @@ export function extractLinks(html: string, text: string): ExtractedLink[] {
   }
   // Form targets, e.g. a credential form posting to the attacker.
   for (const m of html.matchAll(/<form\b[^>]*?\baction\s*=\s*(["'])(.*?)\1/gi)) add(m[2]);
-  for (const m of `${text}\n${html.replace(/<[^>]+>/g, ' ')}`.matchAll(/https?:\/\/[^\s<>"']+/gi)) add(m[0]);
+  for (const m of `${text}\n${htmlToText(html)}`.matchAll(/https?:\/\/[^\s<>"']+/gi)) add(m[0]);
   return [...out.values()];
 }
 
@@ -264,4 +264,66 @@ export function isLookalikeOf(a: string, b: string): boolean {
   if (nameX === nameY) return true; // same name, other TLD: contoso.com vs contoso.co
   const d = editDistance(nameX, nameY);
   return d > 0 && d <= (Math.max(nameX.length, nameY.length) >= 8 ? 2 : 1);
+}
+
+/**
+ * Domains of the same organisation under different names: luma-mail.com, luma.link and luma.com, or
+ * contoso.com and contoso-mail.se. Compared on the name before the TLD and its hyphen parts.
+ */
+export function relatedOrg(a: string, b: string): boolean {
+  const x = orgDomain(a).split('.')[0];
+  const y = orgDomain(b).split('.')[0];
+  if (x === y) return true;
+  const px = x.split('-').filter((p) => p.length >= 4);
+  const py = y.split('-').filter((p) => p.length >= 4);
+  return px.includes(y) || py.includes(x) || px.some((p) => py.includes(p));
+}
+
+/** Top-level domains with a high share of abuse (cheap, little vetting). */
+const ABUSED_TLDS = ['xyz', 'top', 'cfd', 'sbs', 'icu', 'cyou', 'rest', 'click', 'buzz', 'lol', 'mom', 'quest', 'bond', 'beauty', 'hair', 'skin',
+  'makeup', 'autos', 'boats', 'yachts', 'motorcycles', 'tk', 'ml', 'ga', 'cf', 'gq', 'su', 'zip', 'mov', 'country', 'stream', 'gdn', 'loan', 'work'];
+
+export function abusedTld(host: string): string | null {
+  const tld = host.toLowerCase().split('.').pop() ?? '';
+  return ABUSED_TLDS.includes(tld) ? tld : null;
+}
+
+/**
+ * A machine-generated looking name such as g3v7x4r8n2km: letters and several digits mixed, or a long
+ * run without vowels. Checked on the name before the TLD.
+ */
+export function looksRandom(host: string): boolean {
+  const name = orgDomain(host).split('.')[0].replace(/-/g, '');
+  if (name.length < 8) return false;
+  const digits = (name.match(/\d/g) ?? []).length;
+  const letters = (name.match(/[a-z]/g) ?? []).length;
+  const vowels = (name.match(/[aeiouy]/g) ?? []).length;
+  const alternations = (name.match(/[a-z]\d|\d[a-z]/g) ?? []).length;
+  if (digits >= 3 && letters >= 3 && alternations >= 4) return true;
+  return letters >= 10 && vowels / letters < 0.2;
+}
+
+/** Consumer mail services: a company writing from one of these is unusual. */
+const FREE_MAIL = ['gmail.com', 'googlemail.com', 'hotmail.com', 'hotmail.se', 'outlook.com', 'outlook.se', 'live.com', 'live.se', 'msn.com',
+  'yahoo.com', 'yahoo.se', 'ymail.com', 'icloud.com', 'me.com', 'aol.com', 'gmx.com', 'gmx.de', 'web.de', 'mail.ru', 'yandex.ru', 'yandex.com',
+  'proton.me', 'protonmail.com', 'aruba.it', 'libero.it', 'zoho.com', 'mail.com', 'telia.com', 'spray.se', 'bredband.net'];
+
+export function isFreeMail(host: string): boolean {
+  return FREE_MAIL.includes(orgDomain(host)) || FREE_MAIL.includes(host.toLowerCase());
+}
+
+/** Words that make a display name read as a company or a function rather than a person. */
+const ORG_WORDS = /\b(hotel|hotell|bank|support|service|services|team|booking|bookings|reservation|reservations|helpdesk|it-?support|security|payroll|hr|invoice|invoices|billing|delivery|post|kundtjänst|kundservice|ekonomi|administration|admin|customer|account|accounts|travel|resor)\b/i;
+
+/**
+ * The display name presents a company ("Embassy Hotel") whose name appears nowhere in the sending domain
+ * (aruba.it, biorpin.com). Returns the display name when it is such a mismatch.
+ */
+export function orgNameMismatch(displayName: string, senderHost: string): boolean {
+  if (!ORG_WORDS.test(displayName)) return false;
+  const host = senderHost.toLowerCase().replace(/[^a-z0-9.]/g, '');
+  const words = displayName.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !ORG_WORDS.test(w));
+  if (words.length === 0) return false;
+  return !words.some((w) => host.includes(w));
 }

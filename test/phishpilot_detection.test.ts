@@ -164,3 +164,13 @@ describe('PhishPilot patterns seen in real reports', () => {
     assert.strictEqual(r.breakdown.deterministicVerdict, 'LEGITIMATE', `score ${r.breakdown.totalScore}: ${r.fired.join(', ')}`);
   });
 });
+
+describe('PhishPilot booking scam', () => {
+  it('"restore your stay" from an unrelated domain to a random .cfd link is PHISHING', async () => {
+    const r = await score('booking_restore_phish.eml');
+    assert.strictEqual(r.breakdown.deterministicVerdict, 'PHISHING', r.fired.join(', '));
+    for (const c of ['Link to a Throwaway-Looking Domain', 'Company Name Sent From an Unrelated Domain', 'Urgent or Coercive Language']) {
+      assert.ok(r.fired.includes(c), `expected "${c}" in ${r.fired.join(', ')}`);
+    }
+  });
+});

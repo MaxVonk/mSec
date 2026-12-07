@@ -118,6 +118,10 @@ export interface UrlAnalysisResult {
   inAttachment?: string;
   /** Free web hosting the link points to (edgeone.app, pages.dev, ...). */
   freeHosting?: string;
+  /** Top-level domain with a high share of abuse (.cfd, .top, ...). */
+  abusedTld?: string;
+  /** Machine-generated looking domain name (g3v7x4r8n2km). */
+  looksRandom?: boolean;
 }
 
 export interface QrCodeAnalysisResult {

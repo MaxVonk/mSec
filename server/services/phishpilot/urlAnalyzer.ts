@@ -1,6 +1,6 @@
 import { ParsedEmail, UrlAnalysisResult, ReputationSource } from '../../types/phishpilot.js';
 import { HomoglyphDetector } from './homoglyphDetector.js';
-import { brandInForeignDomain, freeHostingOf, orgDomain, sameOrg, unwrapUrl } from './domainUtils.js';
+import { abusedTld, brandInForeignDomain, freeHostingOf, looksRandom, orgDomain, sameOrg, unwrapUrl } from './domainUtils.js';
 
 export class UrlAnalyzerService {
   private static vtCache = new Map<string, ReputationSource>();
@@ -65,6 +65,16 @@ export class UrlAnalyzerService {
       reputationSources.push({ source: 'Domain Pattern', result: 'malicious', detail: `Phishing keyword in a domain on a frequently abused top-level domain (${domain})` });
     }
 
+    const tld = abusedTld(domain);
+    const random = looksRandom(domain);
+    if (tld || random) {
+      reputationSources.push({
+        source: 'Domain Shape',
+        result: tld && random ? 'malicious' : 'suspicious',
+        detail: [random ? 'machine-generated looking name' : '', tld ? `frequently abused top-level domain .${tld}` : ''].filter(Boolean).join(', ') + ` (${domain})`
+      });
+    }
+
     const freeHosting = freeHostingOf(domain);
     if (freeHosting) {
       reputationSources.push({ source: 'Hosting Check', result: 'suspicious', detail: `Hosted on ${freeHosting}, a free web host often used for phishing pages` });
@@ -99,6 +109,8 @@ export class UrlAnalyzerService {
       brandImpersonation: brand?.name,
       inAttachment: link.inAttachment,
       freeHosting: freeHosting ?? undefined,
+      abusedTld: tld ?? undefined,
+      looksRandom: random || undefined,
     };
   }
 
@@ -114,8 +126,9 @@ export class UrlAnalyzerService {
     if (cached && Date.now() - cached.at < 24 * 3600_000) return cached.days;
     let days: number | null = null;
     try {
+      // rdap.org refuses requests without a User-Agent (HTTP 403), so send a plain one.
       const res = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
-        headers: { Accept: 'application/rdap+json' },
+        headers: { Accept: 'application/rdap+json', 'User-Agent': 'mSec-PhishPilot/1.0' },
         signal: AbortSignal.timeout(3500)
       });
       if (res.ok) {

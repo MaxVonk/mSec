@@ -9,14 +9,15 @@ import {
   ParsedEmail,
   MicrosoftSecurityEnrichment
 } from '../../types/phishpilot.js';
-import { brandClaimedIn, brandInForeignDomain, displayName, emailDomain, isAnyBrandDomain, isBrandDomain, orgDomain } from './domainUtils.js';
+import { brandClaimedIn, brandInForeignDomain, displayName, emailDomain, isAnyBrandDomain, isBrandDomain, isFreeMail, orgDomain, orgNameMismatch, relatedOrg } from './domainUtils.js';
 
 /** Mailing services whose tracking and unsubscribe links appear in legitimate bulk mail. */
 const MAILING_SERVICES = [
   'sendgrid.net', 'mailchimp.com', 'list-manage.com', 'mcsv.net', 'hubspotemail.net', 'hs-sites.com', 'hs-sales-engage.com', 'mailgun.org',
   'sparkpostmail.com', 'amazonses.com', 'exacttarget.com', 'mktomail.com', 'apsis.one', 'rule.se', 'rule.io', 'createsend.com', 'cmail19.com',
   'cmail20.com', 'sendibt2.com', 'sendibt3.com', 'mailinblue.com', 'brevo.com', 'activehosted.com', 'emlnk9.com', 'eomail8.com',
-  'eocampaign1.com', 'marketingusercontent.com', 'dynamics.com', 'qualtrics.com', 'lumacdn.com', 'brxcdn.com',
+  'eocampaign1.com', 'marketingusercontent.com', 'dynamics.com', 'qualtrics.com', 'lumacdn.com', 'brxcdn.com', 'bwz.se', 'lm-mail-6.com',
+  'emarsys.net', 'klaviyo.com', 'sailthru.com', 'returnpath.net', 'ctmail.com', 'getresponse.com', 'mailerlite.com', 'mlsend.com',
 ];
 
 /** At or above: SUSPICIOUS. */
@@ -30,6 +31,8 @@ const URGENT = [
   /final (notice|warning|reminder)/i, /expires? today/i, /last chance/i, /verify (now|immediately)/i,
   /brådskande/i, /omedelbart/i, /omgående/i, /inom (24|48) timmar/i, /sista påminnelse/i, /löper ut/i, /går ut (idag|i dag)/i,
   /(spärras|spärrat|spärrad|stängs av|avstängt|inaktiveras)/i, /åtgärd krävs/i, /snarast/i,
+  /(restore|reactivate|re-?confirm|verify)\b[^.\n]{0,30}\b(booking|reservation|stay)/i, /(booking|reservation|stay) (will be |has been |is )?(cancel+ed|cancel+ation|on hold|suspended)/i,
+  /(bekräfta|återställ|aktivera)[^.\n]{0,30}(bokning|reservation|vistelse)/i, /bokning(en)? (kommer att )?(avbokas|makuleras|annulleras)/i,
 ];
 const CREDENTIALS = [
   /\bpassword\b/i, /\bpasscode\b/i, /\blog ?in\b/i, /\bsign in\b/i, /\bcredentials?\b/i, /verify your (account|identity|email|mailbox)/i,
@@ -104,6 +107,12 @@ export class RiskScorerService {
     add('Display Name Shows a Different Address', 20, nameAddressMismatch,
       nameAddressMismatch ? `Display name shows ${nameAddress![0]} but the mail comes from ${fromDomain}` : 'No conflicting address in the display name');
 
+    // "Embassy Hotel" <biorpin@biorpin.com>: a company name that appears nowhere in the sending domain.
+    const nameMismatch = !claimed && !!fromDomain && orgNameMismatch(fromName, fromDomain);
+    const freeMail = !!fromDomain && isFreeMail(fromDomain);
+    add('Company Name Sent From an Unrelated Domain', freeMail ? 20 : 15, nameMismatch,
+      nameMismatch ? `"${fromName}" writes from ${fromDomain}${freeMail ? ', a consumer mail service' : ''}` : 'Sender name fits the sending domain');
+
     const senderBrand = fromDomain ? brandInForeignDomain(fromDomain) : null;
     add('Sender Domain Uses a Brand Name', 25, !!senderBrand,
       senderBrand ? `${fromDomain} contains the name ${senderBrand.name} but is not a ${senderBrand.name} domain` : 'Sender domain does not borrow a brand name');
@@ -137,9 +146,18 @@ export class RiskScorerService {
     add('Newly Registered Link Domain (<30 days)', 25, !!youngUrl,
       youngUrl ? `${orgDomain(youngUrl.domain)} registered ${youngUrl.domainAgeDays} day(s) ago` : 'No links to domains known to be younger than 30 days');
 
-    const deceptive = urlAnalysis.find(u => u.isDeceptive);
+    const deceptive = urlAnalysis.find(u => u.isDeceptive
+      && !MAILING_SERVICES.includes(orgDomain(u.domain))
+      && !(fromDomain && relatedOrg(u.domain, fromDomain)));
     add('Display URL Deception', 20, !!deceptive,
       deceptive ? `Link text "${deceptive.linkText}" leads to ${deceptive.domain}` : 'Link texts match their destinations');
+
+    // Throwaway domains: machine-generated names and cheap, abused top-level domains (g3v7x4r8n2km.cfd).
+    const randomOnAbused = urlAnalysis.find(u => u.looksRandom && u.abusedTld);
+    const throwaway = randomOnAbused ?? urlAnalysis.find(u => u.looksRandom || u.abusedTld);
+    add('Link to a Throwaway-Looking Domain', randomOnAbused ? 40 : 15, !!throwaway,
+      throwaway ? `${throwaway.domain}: ${throwaway.reputationSources.find(r => r.source === 'Domain Shape')?.detail ?? ''}` : 'No links to random-looking or abused-TLD domains',
+      !!randomOnAbused);
 
     const freeHost = urlAnalysis.find(u => u.freeHosting);
     add('Link to Free Web Hosting', 25, !!freeHost,
@@ -157,7 +175,7 @@ export class RiskScorerService {
     const bodyLinks = urlAnalysis.filter(u => !u.inAttachment);
     const isNeutral = (host: string) => isAnyBrandDomain(host) || MAILING_SERVICES.includes(orgDomain(host));
     const linksAway = !!fromDomain && bodyLinks.length > 0
-      && !bodyLinks.some(u => orgDomain(u.domain) === orgDomain(fromDomain))
+      && !bodyLinks.some(u => relatedOrg(u.domain, fromDomain))
       && bodyLinks.some(u => !isNeutral(u.domain));
     add('Credential Request Linking Away From Sender', 15, !!cred && linksAway && !malUrl,
       linksAway
