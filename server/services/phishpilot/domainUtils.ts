@@ -327,3 +327,34 @@ export function orgNameMismatch(displayName: string, senderHost: string): boolea
   if (words.length === 0) return false;
   return !words.some((w) => host.includes(w));
 }
+
+/**
+ * Domains that Microsoft Defender for Office 365 Attack Simulation Training uses for simulated phishing links,
+ * as published at https://learn.microsoft.com/en-us/defender-office-365/attack-simulation-training-get-started
+ * (list read 2026-12-07). Check that page now and then: Microsoft adds domains.
+ */
+const ATTACK_SIMULATION_DOMAINS = new Set(`
+attemplate.com bankmenia.com bankmenia.de bankmenia.es bankmenia.fr bankmenia.it bankmenia.org banknown.de
+banknown.es banknown.fr banknown.it banknown.org browsersch.com browsersch.de browsersch.es browsersch.fr
+browsersch.it browsersch.org docdeliveryapp.com docdeliveryapp.net docstoreinternal.com docstoreinternal.net
+doctorican.de doctorican.es doctorican.fr doctorican.org doctrical.com doctrical.de doctrical.es doctrical.fr
+doctrical.it doctrical.org doctricant.com doctrings.com doctrings.de doctrings.es doctrings.fr doctrings.it
+doctrings.org exportants.com exportants.de exportants.es exportants.fr exportants.it exportants.org
+financerta.com financerta.de financerta.es financerta.fr financerta.it financerta.org financerts.com
+financerts.de financerts.es financerts.fr financerts.it financerts.org hardwarecheck.net hrsupportint.com
+mcsharepoint.com mesharepoint.com officence.com officenced.com officences.com officentry.com officested.com
+passwordle.de passwordle.fr passwordle.it passwordle.org payrolltooling.com payrolltooling.net prizeably.com
+prizeably.de prizeably.es prizeably.fr prizeably.it prizeably.org prizegiveaway.net prizegives.com
+prizemons.com prizesforall.com prizewel.com prizewings.com resetts.de resetts.es resetts.fr resetts.it
+resetts.org salarytoolint.com salarytoolint.net securembly.com securembly.de securembly.es securembly.fr
+securembly.it securembly.org securetta.de securetta.es securetta.fr securetta.it shareholds.com
+sharepointen.com sharepointin.com sharepointle.com sharesbyte.com sharession.com sharestion.com supportin.de
+supportin.es supportin.fr supportin.it supportres.de supportres.es supportres.fr supportres.it supportres.org
+techidal.com techidal.de techidal.fr techidal.it techniel.de techniel.es techniel.fr techniel.it
+templateau.com templatent.com templatern.com windocyte.com
+`.split(/\s+/).filter(Boolean));
+
+/** True for a link host on Microsoft's Attack Simulation Training list (a phishing simulation). */
+export function isAttackSimulationDomain(host: string): boolean {
+  return ATTACK_SIMULATION_DOMAINS.has(orgDomain(host));
+}

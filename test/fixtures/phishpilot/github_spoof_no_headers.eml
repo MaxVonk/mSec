@@ -1,0 +1,11 @@
+From: "GitHub Notifications" <notifications@github.com>
+To: anna.andersson@vermiculus.se
+Subject: [GitHub] Workflow run failed: Production Deployment
+Date: Mon, 7 Dec 2026 08:30:00 +0000
+Message-ID: <spoof1@github.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>The workflow <b>Production Deployment</b> failed on main.</p>
+<p><a href="https://ci-status-viewer.net/run/88231">View workflow run</a></p>
+<p>You are receiving this because you are subscribed to this repository.</p></body></html>

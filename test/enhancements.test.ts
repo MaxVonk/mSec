@@ -165,7 +165,8 @@ describe('PhishPilot Comprehensive Enhancements Suite', () => {
         riskScore: 5
       };
       const feedback = CoachingService.generateCoachingHtml(legitReport, 'target.employee@company.com');
-      assert.ok(feedback.subject.includes('Verified Safe'));
+      assert.ok(feedback.subject.includes('No Threat Found'));
+      assert.ok(!/verified safe|safely open/i.test(feedback.html), 'must not promise the mail is safe');
       assert.ok(feedback.html.includes('LEGITIMATE'));
     });
   });

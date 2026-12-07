@@ -5,8 +5,30 @@ import { SyncTrigger } from '../../types/security.js';
 import { GraphConnector } from '../graphConnector.js';
 import { store } from '../store.js';
 import { ReportGeneratorService } from './reportGenerator.js';
-import { CoachingService } from './coachingService.js';
+import { CoachingService, REPLY_SUBJECT_PREFIX } from './coachingService.js';
+import { EmailParserService } from './emailParser.js';
+import { orgDomain, emailDomain } from './domainUtils.js';
 import { SyncLogService } from '../syncLogService.js';
+
+/** A PhishPilot reply: our subject prefix, or sent from the report mailbox itself. */
+export function isOwnReply(subject: string | undefined, from: string | undefined, mailbox: string): boolean {
+  const subj = (subject ?? '').replace(/^\s*((re|fw|fwd|vb|sv|vs)\s*:\s*)*/i, '');
+  return subj.startsWith(REPLY_SUBJECT_PREFIX) || (!!from && from.toLowerCase() === mailbox.toLowerCase());
+}
+
+/**
+ * True when the address belongs to our organisation: the report mailbox's domain, plus any domains in
+ * PHISHPILOT_REPLY_DOMAINS (comma-separated).
+ */
+export function isInternalAddress(address: string, mailbox: string): boolean {
+  const domain = emailDomain(address);
+  if (!domain) return false;
+  const allowed = [emailDomain(mailbox), ...(process.env.PHISHPILOT_REPLY_DOMAINS ?? '').split(',')]
+    .map(d => d?.trim().toLowerCase())
+    .filter((d): d is string => !!d)
+    .map(orgDomain);
+  return allowed.includes(orgDomain(domain));
+}
 
 const CONFIG_FILE = path.resolve('.msec_data/phishpilot_mailbox_config.json');
 
@@ -69,6 +91,22 @@ export class MailboxPollerService {
     }
   }
 
+  /** The raw MIME of a message (keeps attached .eml reports intact), or a fallback from the Graph metadata. */
+  private static async fetchMessageContent(msg: any, mailbox: string, headers: Record<string, string>): Promise<string | Buffer> {
+    try {
+      const mimeRes = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/messages/${msg.id}/$value`, { headers });
+      if (mimeRes.ok) return Buffer.from(await mimeRes.arrayBuffer());
+    } catch (mimeErr) {
+      console.warn('[MailboxPoller] Could not fetch raw MIME, falling back to message metadata:', mimeErr);
+    }
+    const emlAttachment = msg.attachments?.find((att: any) =>
+      (att['@odata.type']?.includes('fileAttachment') || att['@odata.type']?.includes('itemAttachment')) &&
+      (att.name?.toLowerCase().endsWith('.eml') || att.contentType === 'message/rfc822')
+    );
+    if (emlAttachment?.contentBytes) return Buffer.from(emlAttachment.contentBytes, 'base64');
+    return msg.body?.content || '';
+  }
+
   /**
    * Syncs unread messages from target mailbox in Microsoft 365
    */
@@ -120,7 +158,7 @@ export class MailboxPollerService {
       };
 
       // 1. Fetch unread messages from Inbox
-      const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/mailFolders/inbox/messages?$top=15&$filter=isRead eq false&$expand=attachments`;
+      const url = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/mailFolders/inbox/messages?$top=50&$filter=isRead eq false&$expand=attachments`;
       const res = await fetch(url, { headers });
 
       if (!res.ok) {
@@ -132,52 +170,57 @@ export class MailboxPollerService {
       const messages = Array.isArray(data.value) ? data.value : [];
       const generatedReports: PhishPilotReport[] = [];
 
+      const errors: string[] = [];
+      let skipped = 0;
+      const markRead = (id: string) =>
+        fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/messages/${id}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ isRead: true })
+        }).catch(() => {});
+
+      // Each message on its own: one that fails is logged and marked read, so it can't block the others
+      // or be retried forever.
       for (const msg of messages) {
-        let emlContentToAnalyze: string | Buffer = '';
-
-        // 1. Try to fetch raw MIME ($value) from Graph API (contains all nested .eml attachments intact)
+        const reporterEmail: string | undefined = msg.from?.emailAddress?.address;
         try {
-          const mimeUrl = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/messages/${msg.id}/$value`;
-          const mimeRes = await fetch(mimeUrl, { headers });
-          if (mimeRes.ok) {
-            const buf = await mimeRes.arrayBuffer();
-            emlContentToAnalyze = Buffer.from(buf);
+          // PhishPilot's own replies (sent from this mailbox, or bounced back) are not reports.
+          if (isOwnReply(msg.subject, reporterEmail, mailbox)) {
+            skipped++;
+            await markRead(msg.id);
+            continue;
           }
-        } catch (mimeErr) {
-          console.warn('[MailboxPoller] Could not fetch raw MIME, falling back to message metadata:', mimeErr);
-        }
 
-        if (!emlContentToAnalyze) {
-          const emlAttachment = msg.attachments?.find((att: any) => 
-            (att['@odata.type']?.includes('fileAttachment') || att['@odata.type']?.includes('itemAttachment')) && 
-            (att.name?.toLowerCase().endsWith('.eml') || att.contentType === 'message/rfc822')
-          );
-
-          if (emlAttachment && emlAttachment.contentBytes) {
-            emlContentToAnalyze = Buffer.from(emlAttachment.contentBytes, 'base64');
-          } else if (msg.body && msg.body.content) {
-            emlContentToAnalyze = msg.body.content;
+          const emlContentToAnalyze = await this.fetchMessageContent(msg, mailbox, headers);
+          if (!emlContentToAnalyze) {
+            skipped++;
+            await markRead(msg.id);
+            continue;
           }
-        }
 
-        if (emlContentToAnalyze) {
+          // Someone reported one of PhishPilot's replies (forwarded or attached): don't analyse it or answer it.
+          const inner = await EmailParserService.parse(emlContentToAnalyze);
+          if (isOwnReply(inner.subject, undefined, mailbox)) {
+            skipped++;
+            await markRead(msg.id);
+            continue;
+          }
+
           const report = await ReportGeneratorService.generateReport(emlContentToAnalyze);
           generatedReports.push(report);
 
-          // Automated Coaching Reply-Back if enabled
-          const reporterEmail = msg.from?.emailAddress?.address;
-          if (this.config.enableAutoReply !== false && reporterEmail) {
-            CoachingService.sendCoachingFeedback(report, reporterEmail).catch(err => {
+          // Replies go only to people in our own organisation: anyone can send mail to the report mailbox.
+          if (this.config.enableAutoReply !== false && reporterEmail && isInternalAddress(reporterEmail, mailbox)) {
+            CoachingService.sendCoachingFeedback(report, reporterEmail, mailbox).catch(err => {
               console.error('[MailboxPoller] Error sending coaching reply:', err);
             });
           }
-
-          // Mark message as read in Graph
-          await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(mailbox)}/messages/${msg.id}`, {
-            method: 'PATCH',
-            headers,
-            body: JSON.stringify({ isRead: true })
-          }).catch(() => {});
+          await markRead(msg.id);
+        } catch (err: any) {
+          const reason = `"${msg.subject ?? '(no subject)'}": ${err?.message ?? err}`;
+          console.error('[MailboxPoller] Failed to process message', reason);
+          errors.push(reason);
+          await markRead(msg.id);
         }
       }
 
@@ -199,7 +242,8 @@ export class MailboxPollerService {
         message: generatedReports.length > 0
           ? `Processed ${generatedReports.length} reported email(s) from ${this.config.mailbox}.`
           : `Mailbox check completed. No new unread messages in ${this.config.mailbox}.`,
-        details: `Target: ${this.config.mailbox} | Fetched: ${messages.length} message(s)`
+        details: `Target: ${this.config.mailbox} | Fetched: ${messages.length} message(s) | Skipped: ${skipped} | Failed: ${errors.length}`,
+        ...(errors.length ? { errors } : {})
       });
 
       return { processedCount: generatedReports.length, reports: generatedReports };

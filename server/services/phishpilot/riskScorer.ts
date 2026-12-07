@@ -9,7 +9,7 @@ import {
   ParsedEmail,
   MicrosoftSecurityEnrichment
 } from '../../types/phishpilot.js';
-import { brandClaimedIn, brandInForeignDomain, displayName, emailDomain, isAnyBrandDomain, isBrandDomain, isFreeMail, orgDomain, orgNameMismatch, relatedOrg } from './domainUtils.js';
+import { isAttackSimulationDomain, brandClaimedIn, brandInForeignDomain, displayName, emailDomain, isAnyBrandDomain, isBrandDomain, isFreeMail, orgDomain, orgNameMismatch, relatedOrg } from './domainUtils.js';
 
 /** Mailing services whose tracking and unsubscribe links appear in legitimate bulk mail. */
 const MAILING_SERVICES = [
@@ -96,6 +96,16 @@ export class RiskScorerService {
     add('Return-Path Mismatch', 5, headerAnalysis.returnPathMismatch,
       headerAnalysis.returnPathMismatch ? `Return-Path differs from sender domain: ${parsed.returnPath}` : 'Return-Path matches sender domain');
 
+    // Mail from outside is always checked by the receiving mail system, which records the result in
+    // Authentication-Results. Internal mail is marked by Exchange instead (X-MS-Exchange-Organization-AuthAs).
+    // A message with neither never went through normal delivery: it was injected or its headers were stripped,
+    // so nothing proves the sender is who it says.
+    const h = parsed.headersMap;
+    const unverified = !!fromDomain && !h['authentication-results'] && !h['arc-authentication-results']
+      && !/internal/i.test(h['x-ms-exchange-organization-authas'] ?? '');
+    add('Sender Could Not Be Verified', 20, unverified,
+      unverified ? `No authentication results for ${fromDomain}: the message did not pass through normal mail delivery, so the sender cannot be confirmed` : 'Sender authentication was checked on delivery');
+
     // 2. Sender identity: display names and domains that claim a brand.
     const claimed = brandClaimedIn(fromName);
     const brandSpoof = !!(claimed && fromDomain && !isBrandDomain(claimed, fromDomain));
@@ -139,6 +149,11 @@ export class RiskScorerService {
     const malUrl = urlAnalysis.find(u => u.isMalicious);
     add('Known Malicious or Lookalike URL', 50, !!malUrl,
       malUrl ? `${malUrl.domain}: ${malUrl.reputationSources.filter(r => r.result === 'malicious').map(r => r.detail || r.source).join('; ') || 'flagged'}` : 'No links flagged by threat feeds or lookalike checks', true);
+
+    // Microsoft Attack Simulation Training: a simulated phish. Reporting it is exactly right.
+    const simUrl = urlAnalysis.find(u => isAttackSimulationDomain(u.domain));
+    add('Phishing Simulation Link', 60, !!simUrl,
+      simUrl ? `${orgDomain(simUrl.domain)} is a Microsoft Attack Simulation Training domain: this is a phishing simulation` : 'No phishing-simulation links', true);
 
     const brandUrl = urlAnalysis.find(u => u.brandImpersonation);
     add('Link Domain Uses a Brand Name', 35, !!brandUrl,
@@ -186,6 +201,14 @@ export class RiskScorerService {
       linksAway
         ? `Asks for credentials and links only to other domains (${[...new Set(bodyLinks.map(u => orgDomain(u.domain)))].join(', ')})`
         : 'Links go to the sender\'s own domain or well-known services');
+
+    // A mail that claims to come from a well-known brand's own domain (notifications@github.com) but isn't
+    // authenticated, and whose links lead to unrelated domains: the sender address is forged.
+    const brandSenderLinksAway = !!fromDomain && isAnyBrandDomain(fromDomain) && !authenticated && linksAway;
+    add('Brand Sender Address With Links Elsewhere', 25, brandSenderLinksAway,
+      brandSenderLinksAway
+        ? `Claims to be from ${fromDomain} without passing authentication, but links to ${[...new Set(bodyLinks.filter(u => !isNeutral(u.domain)).map(u => orgDomain(u.domain)))].join(', ')}`
+        : 'No unauthenticated brand sender linking elsewhere');
 
     // 5. Attachments.
     const malAtt = attachmentAnalysis.find(a => a.isMalicious);

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { CoachingService } from '../services/phishpilot/coachingService.js';
 import { UnifiedIncident } from '../types/security.js';
 
 const router = Router();
@@ -103,7 +104,7 @@ As a precautionary security measure:
 2. Please do not approve any multi-factor authentication (MFA) prompts you did not initiate.
 3. Upon your next login, you will be prompted to reset your password.
 
-If you suspect you received a suspicious phishing email or prompt, please contact the Security Operations Team immediately at soc@example.com.
+If you suspect you received a suspicious phishing email or prompt, please contact the Security Operations Team immediately at ${CoachingService.securityContact()}.
 
 Sincerely,  
 *mSec Unified Security Operations Center*`;
